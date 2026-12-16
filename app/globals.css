@@ -91,6 +91,10 @@ button { cursor: pointer; }
 .manual-submit { width: 38px; height: 38px; display: grid; flex: 0 0 auto; place-items: center; border: 0; border-radius: 10px; background: var(--primary); color: var(--primary-foreground); }
 .history-heading { margin-bottom: 10px; }
 .history-count { color: var(--muted-foreground); font-size: 12px; }
+.history-actions { display: flex; align-items: center; gap: 12px; }
+.delete-history-button, .delete-entry-button { color: var(--primary); }
+.delete-entry-button { width: 34px; height: 34px; display: grid; flex: 0 0 auto; place-items: center; border: 0; border-radius: 9px; background: transparent; }
+.delete-entry-button:hover { background: var(--muted); }
 .empty-state { display: flex; flex-direction: column; align-items: center; padding: 24px 12px; border: 1px dashed var(--border); border-radius: 16px; color: var(--muted-foreground); text-align: center; }
 .empty-state svg { margin-bottom: 9px; color: var(--primary); }
 .empty-state p { margin: 0; color: var(--foreground); font-size: 13px; font-weight: 650; }
@@ -108,7 +112,7 @@ button { cursor: pointer; }
 .show-more { width: 100%; margin-top: 12px; }
 .app-footer { display: flex; align-items: center; gap: 9px; margin-top: 30px; padding-top: 15px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: 11px; }
 .footer-divider { width: 3px; height: 3px; border-radius: 50%; background: var(--accent); }
-.help-button { display: grid; place-items: center; margin-left: auto; padding: 4px; border: 0; background: transparent; color: var(--muted-foreground); }
+.help-button { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; padding: 4px 0; border: 0; background: transparent; color: var(--muted-foreground); font-size: 12px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .profile-section, .metrics-section { margin-top: 30px; }
