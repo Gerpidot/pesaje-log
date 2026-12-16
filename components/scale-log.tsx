@@ -360,7 +360,7 @@ export function ScaleLog() {
         {message && <div className="notice" role="status"><span>{message}</span><button aria-label="Cerrar aviso" onClick={() => setMessage('')}><X size={16} /></button></div>}
 
         {activeView === 'perfiles' && ready && profiles.length > 0 && <UserProfileCard profiles={profiles} activeProfileId={activeProfileId} recordCount={entries.length} onSelect={selectProfile} onCreate={createProfile} onSave={updateProfile} onDelete={deleteProfile} />}
-        {activeView === 'reportes' && <WeightMetrics profile={profile} weightKg={metricsWeightKg} isCurrentReading={connected && weight !== null} />}
+        {activeView === 'reportes' && <WeightMetrics profile={profile} entries={entries} weightKg={metricsWeightKg} isCurrentReading={connected && weight !== null} />}
 
         {activeView === 'pesadas' && <section className="manual-section" aria-labelledby="manual-heading">
           <div className="section-heading"><div><p className="eyebrow">TAMBIÉN PUEDES</p><h2 id="manual-heading">Anotar a mano</h2></div><span className="manual-icon"><Plus size={19} aria-hidden="true" /></span></div>

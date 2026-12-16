@@ -153,3 +153,32 @@ button { cursor: pointer; }
 .flow-note > small { color: var(--muted-foreground); font-size: 11px; }
 .flow-note .secondary-button { background: var(--card); }
 @media (min-width: 600px) { .app-shell { padding-top: 12px; } .welcome { padding-top: 48px; } .weigh-card { padding: 26px; } }
+.metrics-grid { align-items: stretch; }
+.metric-card { min-height: 148px; justify-content: flex-start; gap: 9px; }
+.metric-card > strong { margin-top: 1px; }
+.metric-card > small { font-size: 12px; line-height: 1.5; }
+.metric-reference { display: flex; flex-direction: column; gap: 4px; width: 100%; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
+.metric-reference > span, .current-goal-values > div > small { color: var(--muted-foreground); font-size: 12px; }
+.metric-reference > strong { color: var(--foreground); font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.metric-reference > strong small { color: var(--muted-foreground); font-size: 12px; font-weight: 500; }
+.metric-reference > small { color: var(--muted-foreground); font-size: 11px; line-height: 1.4; }
+.current-goal-values { display: flex; align-items: flex-start; gap: 12px; width: 100%; margin: 3px 0; }
+.current-goal-values > div { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.current-goal-values > div + div { padding-left: 12px; border-left: 1px solid var(--border); }
+.current-goal-values > div > strong { display: flex; align-items: baseline; gap: 3px; white-space: nowrap; font-size: 17px; font-weight: 620; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.current-goal-values > div > strong small { color: var(--muted-foreground); font-size: 12px; font-weight: 500; letter-spacing: 0; }
+.metrics-trend-panel { margin-top: 14px; padding: 16px 14px 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); }
+.metrics-trend-heading h3 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+.metrics-trend-heading p { margin: 5px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
+.metrics-chart-wrap { margin: 10px -4px 0; }
+.metrics-chart-wrap [data-slot="chart"] { min-height: 220px; }
+.metrics-chart-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 0 8px; color: var(--muted-foreground); font-size: 12px; }
+.metrics-chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.metrics-chart-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 3px; }
+.legend-weight { background: var(--primary); }
+.legend-target { background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 7px); }
+.metrics-chart-legend small { margin-left: auto; font-size: 11px; }
+.metrics-chart-empty { display: flex; flex-direction: column; gap: 4px; padding: 28px 16px 20px; color: var(--muted-foreground); text-align: center; }
+.metrics-chart-empty p { margin: 0; color: var(--foreground); font-size: 14px; font-weight: 600; }
+.metrics-chart-empty span { font-size: 12px; line-height: 1.5; }
+@media (min-width: 600px) { .metrics-trend-panel { padding: 20px 18px 14px; } .metrics-chart-wrap [data-slot="chart"] { min-height: 250px; } }
