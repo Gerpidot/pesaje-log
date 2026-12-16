@@ -9,6 +9,25 @@ type WeightService = { getCharacteristic: (uuid: string) => Promise<WeightCharac
 type WeightGattServer = { getPrimaryService: (uuid: string) => Promise<WeightService> }
 type BluetoothDeviceLike = { name?: string | null; gatt?: { connect: () => Promise<WeightGattServer>; disconnect: () => void }; addEventListener: (name: 'gattserverdisconnected', listener: () => void) => void }
 type BluetoothNavigator = Navigator & { bluetooth?: { requestDevice: (options: { acceptAllDevices: true; optionalServices: string[] }) => Promise<BluetoothDeviceLike> } }
+type ParsedWeight = { weight: number; unit: 'kg' | 'lb' }
+type WeightParser = (data: DataView) => ParsedWeight | null
+
+const SENSUN_PROFILES = [
+  { service: '0000fff0-0000-1000-8000-00805f9b34fb', measurement: '0000fff1-0000-1000-8000-00805f9b34fb' },
+  { service: '0000ffb0-0000-1000-8000-00805f9b34fb', measurement: '0000ffb2-0000-1000-8000-00805f9b34fb' },
+]
+const parseStandardWeight: WeightParser = (data) => {
+  if (data.byteLength < 3) return null
+  const flags = data.getUint8(0)
+  const pounds = (flags & 1) === 1
+  return { weight: data.getUint16(1, true) * (pounds ? 0.01 : 0.005), unit: pounds ? 'lb' : 'kg' }
+}
+const parseSenssunWeight: WeightParser = (data) => {
+  if (data.byteLength < 7) return null
+  const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+  if (bytes[0] !== 0xff || bytes[1] !== 0xa5 || bytes[6] !== 0xaa) return null
+  return { weight: ((bytes[2] << 8) | bytes[3]) / 10, unit: 'kg' }
+}
 
 const STORAGE_KEY = 'pesada-historial-v1'
 const formatDate = (value: string) => new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
@@ -57,18 +76,34 @@ export function ScaleLog() {
       return
     }
     try {
-      const device = await bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: ['weight_scale', 'battery_service'] })
+      const device = await bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: ['weight_scale', 'battery_service', ...SENSUN_PROFILES.map((profile) => profile.service)],
+      })
       const server = await device.gatt?.connect()
       if (!server) throw new Error('No se pudo conectar con la balanza.')
-      let service: WeightService
+      let characteristic: WeightCharacteristic | undefined
+      let parseWeight: WeightParser = parseStandardWeight
       try {
-        service = await server.getPrimaryService('weight_scale')
+        const service = await server.getPrimaryService('weight_scale')
+        characteristic = await service.getCharacteristic('weight_measurement')
       } catch {
+        for (const profile of SENSUN_PROFILES) {
+          try {
+            const service = await server.getPrimaryService(profile.service)
+            characteristic = await service.getCharacteristic(profile.measurement)
+            parseWeight = parseSenssunWeight
+            break
+          } catch {
+            continue
+          }
+        }
+      }
+      if (!characteristic) {
         device.gatt?.disconnect()
-        setMessage(`${device.name || 'La balanza'} fue detectada, pero usa un protocolo Bluetooth propio. Para leer su peso necesito la marca y el modelo.`)
+        setMessage(`${device.name || 'La balanza'} fue detectada, pero no expone un perfil de peso compatible.`)
         return
       }
-      const characteristic = await service.getCharacteristic('weight_measurement')
       await characteristic.startNotifications()
       setDeviceName(device.name || 'Balanza Bluetooth')
       setConnected(true)
@@ -76,11 +111,10 @@ export function ScaleLog() {
       characteristic.addEventListener('characteristicvaluechanged', (event) => {
         const data = (event.target as EventTarget & { value?: DataView }).value
         if (!data) return
-        const flags = data.getUint8(0)
-        const pounds = (flags & 1) === 1
-        const measured = data.getUint16(1, true) * (pounds ? 0.01 : 0.005)
-        setWeight(measured)
-        setUnit(pounds ? 'lb' : 'kg')
+        const reading = parseWeight(data)
+        if (!reading) return
+        setWeight(reading.weight)
+        setUnit(reading.unit)
       })
       device.addEventListener('gattserverdisconnected', () => {
         setConnected(false)
