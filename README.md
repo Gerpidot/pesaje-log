@@ -6,7 +6,7 @@
 
 - **Pesadas:** conecta una balanza Bluetooth LE compatible o registra el peso manualmente en kilogramos o libras.
 - **Historial:** consulta las mediciones guardadas para el perfil activo.
-- **Reportes:** revisa indicadores como el IMC y, cuando corresponde, una referencia de peso para adultos. Son orientativos y no sustituyen la evaluación de un profesional de salud.
+- **Reportes:** consulta el IMC y su referencia adulta, estimaciones de metabolismo basal y gasto energético diario, peso actual y objetivo, y la diferencia entre ambos. La gráfica compara las últimas mediciones con el objetivo; todos los indicadores son orientativos y no sustituyen la evaluación de un profesional de salud.
 - **Perfiles:** administra varias personas en el mismo dispositivo, con datos opcionales como estatura, edad, actividad y peso objetivo.
 - **Privacidad local:** los perfiles y las pesadas se guardan en el almacenamiento del navegador de este dispositivo; no se sincronizan con una cuenta o servicio en la nube.
 - **Instalable:** incluye un manifiesto para añadir la aplicación a la pantalla de inicio en navegadores compatibles.
@@ -48,4 +48,4 @@ Los datos se almacenan localmente en el navegador. Borrar los datos del sitio o 
 
 ## Aviso de salud
 
-El IMC y las referencias mostradas son información general. No son un diagnóstico ni una recomendación médica o una meta de peso personal.
+El IMC, las referencias adultas, el metabolismo basal y el gasto energético diario son estimaciones generales. No constituyen un diagnóstico, una recomendación médica ni una meta de peso personal.
