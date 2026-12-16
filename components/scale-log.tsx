@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Bluetooth, BluetoothConnected, Check, ChevronRight, CircleHelp, History, Plus, Scale, Signal, X } from 'lucide-react'
 
 type Entry = { id: string; weight: number; unit: 'kg' | 'lb'; createdAt: string; source: 'Bluetooth' | 'Manual' }
-type WeightCharacteristic = { value?: DataView; startNotifications: () => Promise<unknown>; addEventListener: (name: 'characteristicvaluechanged', listener: (event: Event) => void) => void }
+type WeightCharacteristic = { value?: DataView; startNotifications: () => Promise<unknown>; addEventListener: (name: 'characteristicvaluechanged', listener: (event: Event) => void) => void; writeValueWithResponse?: (value: BufferSource) => Promise<void> }
 type WeightService = { getCharacteristic: (uuid: string) => Promise<WeightCharacteristic> }
 type WeightGattServer = { getPrimaryService: (uuid: string) => Promise<WeightService> }
 type BluetoothDeviceLike = { name?: string | null; gatt?: { connect: () => Promise<WeightGattServer>; disconnect: () => void }; addEventListener: (name: 'gattserverdisconnected', listener: () => void) => void }
@@ -13,9 +13,17 @@ type ParsedWeight = { weight: number; unit: 'kg' | 'lb' }
 type WeightParser = (data: DataView) => ParsedWeight | null
 
 const SENSUN_PROFILES = [
-  { service: '0000fff0-0000-1000-8000-00805f9b34fb', measurement: '0000fff1-0000-1000-8000-00805f9b34fb' },
-  { service: '0000ffb0-0000-1000-8000-00805f9b34fb', measurement: '0000ffb2-0000-1000-8000-00805f9b34fb' },
+  { service: '0000fff0-0000-1000-8000-00805f9b34fb', measurement: '0000fff1-0000-1000-8000-00805f9b34fb', write: '0000fff2-0000-1000-8000-00805f9b34fb' },
+  { service: '0000ffb0-0000-1000-8000-00805f9b34fb', measurement: '0000ffb2-0000-1000-8000-00805f9b34fb', write: '0000ffb2-0000-1000-8000-00805f9b34fb' },
 ]
+const createSenssunCommand = (command: number, fields: number[]) => {
+  const message = new Uint8Array(9)
+  message[0] = 0xa5
+  message[1] = command
+  fields.forEach((field, index) => { message[index + 2] = field })
+  for (let index = 1; index < 7; index += 1) message[7] = (message[7] + message[index]) & 0xff
+  return message
+}
 const parseStandardWeight: WeightParser = (data) => {
   if (data.byteLength < 3) return null
   const flags = data.getUint8(0)
@@ -83,6 +91,7 @@ export function ScaleLog() {
       const server = await device.gatt?.connect()
       if (!server) throw new Error('No se pudo conectar con la balanza.')
       let characteristic: WeightCharacteristic | undefined
+      let writeCharacteristic: WeightCharacteristic | undefined
       let parseWeight: WeightParser = parseStandardWeight
       try {
         const service = await server.getPrimaryService('weight_scale')
@@ -92,10 +101,12 @@ export function ScaleLog() {
           try {
             const service = await server.getPrimaryService(profile.service)
             characteristic = await service.getCharacteristic(profile.measurement)
+            writeCharacteristic = await service.getCharacteristic(profile.write)
             parseWeight = parseSenssunWeight
             break
           } catch {
-            continue
+            characteristic = undefined
+            writeCharacteristic = undefined
           }
         }
       }
@@ -116,6 +127,18 @@ export function ScaleLog() {
         setWeight(reading.weight)
         setUnit(reading.unit)
       })
+      if (writeCharacteristic?.writeValueWithResponse) {
+        const now = new Date()
+        const dayOfYear = Math.floor((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(now.getFullYear(), 0, 0)) / 86_400_000)
+        const dateCommand = createSenssunCommand(0x30, [now.getFullYear() % 100, dayOfYear >> 8, dayOfYear & 0xff])
+        const timeCommand = createSenssunCommand(0x31, [now.getHours(), now.getMinutes(), now.getSeconds()])
+        try {
+          await writeCharacteristic.writeValueWithResponse(dateCommand)
+          await writeCharacteristic.writeValueWithResponse(timeCommand)
+        } catch {
+          setMessage('Balanza conectada; no se pudo sincronizar la hora, pero puedes intentar recibir el peso.')
+        }
+      }
       device.addEventListener('gattserverdisconnected', () => {
         setConnected(false)
         setDeviceName('')
@@ -186,7 +209,7 @@ export function ScaleLog() {
           {entries.length > 4 && <button className="text-button show-more" onClick={() => setShowAll((value) => !value)}>{showAll ? 'Mostrar menos' : 'Ver todas las pesadas'} <ChevronRight size={16} aria-hidden="true" /></button>}
         </section>
 
-        <footer className="app-footer"><span>Este dispositivo</span><span className="footer-divider" /><span>{average !== null ? `Promedio · ${average.toFixed(1)} ${unit}` : 'Tus datos, bajo tu control'}</span><button className="help-button" aria-label="Información sobre Bluetooth" title="La conexión requiere una balanza compatible con BLE Weight Scale y un navegador con soporte Bluetooth."><CircleHelp size={16} aria-hidden="true" /></button></footer>
+        <footer className="app-footer"><span>Este dispositivo</span><span className="footer-divider" /><span>{average !== null ? `Promedio · ${average.toFixed(1)} ${unit}` : 'Tus datos, bajo tu control'}</span><button className="help-button" aria-label="Cómo conectar la balanza" title="Cómo conectar tu IF928B" onClick={() => setMessage('No la emparejes desde Ajustes. Abre esta página en Chrome Android, activa Bluetooth y conecta el IF928B desde aquí.')}><CircleHelp size={16} aria-hidden="true" /></button></footer>
       </div>
     </main>
   )
