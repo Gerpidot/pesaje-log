@@ -52,6 +52,7 @@ export function ScaleLog() {
   const [showAll, setShowAll] = useState(false)
   const [notificationCount, setNotificationCount] = useState(0)
   const [lastPacketHex, setLastPacketHex] = useState('')
+  const [packetHistory, setPacketHistory] = useState<string[]>([])
 
   useEffect(() => {
     try {
@@ -75,10 +76,20 @@ export function ScaleLog() {
   const saveWeight = useCallback((value: number, source: Entry['source'], valueUnit: Entry['unit']) => {
     if (!Number.isFinite(value) || value <= 0 || value > 1000) return
     setEntries((current) => [{ id: crypto.randomUUID(), weight: value, unit: valueUnit, createdAt: new Date().toISOString(), source }, ...current])
-    setMessage('Pesada guardada en este celular.')
+    setMessage('Pesada guardada en este dispositivo.')
   }, [])
 
+  const copyPacketHistory = async () => {
+    try {
+      await navigator.clipboard.writeText(packetHistory.join('\n'))
+      setMessage(`${packetHistory.length} avisos Bluetooth copiados. Pégalos aquí para identificar el formato.`)
+    } catch {
+      setMessage('No se pudo copiar la secuencia. Envía una captura de los paquetes recibidos.')
+    }
+  }
+
   const connectScale = async () => {
+
     setMessage('')
     const bluetooth = (navigator as BluetoothNavigator).bluetooth
     if (!bluetooth) {
@@ -121,14 +132,17 @@ export function ScaleLog() {
       setDeviceName(device.name || 'Balanza Bluetooth')
       setNotificationCount(0)
       setLastPacketHex('')
+      setPacketHistory([])
       setConnected(true)
       setMessage('Balanza conectada. Súbete para recibir una lectura.')
       characteristic.addEventListener('characteristicvaluechanged', (event) => {
         const data = (event.target as EventTarget & { value?: DataView }).value
         if (!data) return
         const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        const packetHex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0').toUpperCase()).join(' ')
         setNotificationCount((count) => count + 1)
-        setLastPacketHex(Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0').toUpperCase()).join(' '))
+        setLastPacketHex(packetHex)
+        setPacketHistory((packets) => [...packets, packetHex].slice(-32))
         const reading = parseWeight(data)
         if (!reading) return
         setWeight(reading.weight)
@@ -194,6 +208,7 @@ export function ScaleLog() {
           <div className="weight-reading" aria-live="polite"><span className="weight-value">{weight !== null ? weight.toFixed(2) : '— —'}</span><span className="weight-unit">{weight !== null ? unit : 'kg'}</span></div>
           <div className="reading-note">{connected ? deviceName : latest ? `Última pesada · ${formatDate(latest.createdAt)}` : 'Tu próxima lectura aparecerá aquí'}</div>
           {connected && weight !== null ? <button className="primary-button save-live" onClick={() => saveWeight(weight, 'Bluetooth', unit)}><Check size={18} aria-hidden="true" /> Guardar pesada</button> : connected ? <div className="ready-note" role="status"><Signal size={16} aria-hidden="true" /><span>{notificationCount === 0 ? 'Conectada · 0 avisos recibidos. Súbete a la balanza.' : `Avisos recibidos: ${notificationCount}`}{lastPacketHex && <small className="bluetooth-packet">Último paquete: {lastPacketHex}</small>}</span></div> : <button className="primary-button" onClick={connectScale}><Bluetooth size={18} aria-hidden="true" /> Conectar balanza</button>}
+          {connected && packetHistory.length > 0 && <button type="button" className="text-button packet-copy-button" onClick={copyPacketHistory}>Copiar últimos {packetHistory.length} avisos</button>}
           {connected && <button className="text-button disconnect-button" onClick={disconnectScale}><BluetoothConnected size={16} aria-hidden="true" /> Desconectar</button>}
         </section>
 

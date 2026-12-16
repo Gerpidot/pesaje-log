@@ -70,6 +70,7 @@ button { cursor: pointer; }
 .bluetooth-packet { display: block; margin-top: 4px; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 11px; }
 .save-live { background: #1b665b; }
 .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; background: transparent; color: var(--primary); font-size: 12px; font-weight: 650; }
+.packet-copy-button { margin: 10px auto 0; }
 .disconnect-button { width: 100%; margin-top: 12px; }
 .notice { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); font-size: 12px; line-height: 1.5; }
 .notice button { flex: 0 0 auto; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted-foreground); }
