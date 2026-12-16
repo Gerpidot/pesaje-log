@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bluetooth, BluetoothConnected, Check, ChevronRight, CircleHelp, History, Plus, Scale, Signal, X } from 'lucide-react'
-import { UserProfileCard, type UserProfile } from '@/components/user-profile'
+import { UserProfileCard } from '@/components/user-profile'
 import { WeightMetrics } from '@/components/weight-metrics'
-
-type Entry = { id: string; weight: number; unit: 'kg' | 'lb'; createdAt: string; source: 'Bluetooth' | 'Manual' }
+import { loadAppData, saveAppData, type Entry, type UserProfile } from '@/lib/profile-storage'
 type WeightCharacteristic = { value?: DataView; startNotifications: () => Promise<unknown>; addEventListener: (name: 'characteristicvaluechanged', listener: (event: Event) => void) => void; writeValueWithResponse?: (value: BufferSource) => Promise<void> }
 type WeightService = { getCharacteristic: (uuid: string) => Promise<WeightCharacteristic> }
 type WeightGattServer = { getPrimaryService: (uuid: string) => Promise<WeightService> }
@@ -51,13 +50,13 @@ const parseSenssunWeight: WeightParser = (data) => {
   return { weight: ((bytes[2] << 8) | bytes[3]) / 10, unit: 'kg' }
 }
 
-const STORAGE_KEY = 'pesada-historial-v1'
-const PROFILE_STORAGE_KEY = 'peso-perfil-unico-v1'
-const DEFAULT_PROFILE: UserProfile = { heightCm: null, age: null, sex: 'unspecified' }
+const EMPTY_PROFILE: UserProfile = { id: '', name: '', heightCm: null, age: null, sex: 'unspecified', activityLevel: null, targetWeight: null, createdAt: '' }
 const formatDate = (value: string) => new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 
 export function ScaleLog() {
-  const [entries, setEntries] = useState<Entry[]>([])
+  const [allEntries, setAllEntries] = useState<Entry[]>([])
+  const [profiles, setProfiles] = useState<UserProfile[]>([])
+  const [activeProfileId, setActiveProfileId] = useState('')
   const [weight, setWeight] = useState<number | null>(null)
   const [connected, setConnected] = useState(false)
   const [deviceName, setDeviceName] = useState('')
@@ -69,7 +68,6 @@ export function ScaleLog() {
   const [notificationCount, setNotificationCount] = useState(0)
   const [lastPacketHex, setLastPacketHex] = useState('')
   const [packetHistory, setPacketHistory] = useState<string[]>([])
-  const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE)
   const [weighingStep, setWeighingStep] = useState<WeighingStep>('idle')
   const weighingStepRef = useRef<WeighingStep>('idle')
   const deviceRef = useRef<BluetoothDeviceLike | null>(null)
@@ -80,32 +78,19 @@ export function ScaleLog() {
 
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_KEY)
-      if (saved) setEntries(JSON.parse(saved) as Entry[])
-      const savedProfile = window.localStorage.getItem(PROFILE_STORAGE_KEY)
-      if (savedProfile) {
-        const parsed = JSON.parse(savedProfile) as Partial<UserProfile>
-        setProfile({
-          heightCm: typeof parsed.heightCm === 'number' && Number.isFinite(parsed.heightCm) ? parsed.heightCm : null,
-          age: typeof parsed.age === 'number' && Number.isInteger(parsed.age) ? parsed.age : null,
-          sex: parsed.sex === 'female' || parsed.sex === 'male' ? parsed.sex : 'unspecified',
-        })
-      }
+      const data = loadAppData()
+      setAllEntries(data.entries)
+      setProfiles(data.profiles)
+      setActiveProfileId(data.activeProfileId)
     } catch {
-      setMessage('No se pudo leer la información guardada en este dispositivo.')
+      setMessage('No se pudo cargar o migrar la información de este dispositivo. Los datos originales se conservaron; recarga para reintentar.')
     }
     setReady(true)
     if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => undefined)
   }, [])
 
-  useEffect(() => {
-    if (ready) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
-  }, [entries, ready])
-
-  useEffect(() => {
-    if (ready) window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile))
-  }, [profile, ready])
-
+  const profile = profiles.find((item) => item.id === activeProfileId) ?? profiles[0] ?? EMPTY_PROFILE
+  const entries = useMemo(() => allEntries.filter((entry) => entry.profileId === profile.id), [allEntries, profile.id])
   const latest = entries[0]
   const sameUnitEntries = entries.filter((item) => item.unit === unit)
   const average = useMemo(() => sameUnitEntries.length ? sameUnitEntries.reduce((sum, item) => sum + item.weight, 0) / sameUnitEntries.length : null, [sameUnitEntries])
@@ -115,9 +100,20 @@ export function ScaleLog() {
 
   const saveWeight = useCallback((value: number, source: Entry['source'], valueUnit: Entry['unit']) => {
     if (!Number.isFinite(value) || value <= 0 || value > 1000) return
-    setEntries((current) => [{ id: crypto.randomUUID(), weight: value, unit: valueUnit, createdAt: new Date().toISOString(), source }, ...current])
-    setMessage('Pesada guardada en este dispositivo.')
-  }, [])
+    if (!ready || !profile.id) {
+      setMessage('Espera a que termine de cargar el perfil activo antes de guardar una pesada.')
+      return
+    }
+    const entry: Entry = { id: crypto.randomUUID(), weight: value, unit: valueUnit, createdAt: new Date().toISOString(), source, profileId: profile.id }
+    const updatedEntries = [entry, ...allEntries]
+    try {
+      saveAppData({ profiles, entries: updatedEntries, activeProfileId })
+      setAllEntries(updatedEntries)
+      setMessage('Pesada guardada en este dispositivo.')
+    } catch {
+      setMessage('No se pudo guardar la pesada en este dispositivo.')
+    }
+  }, [allEntries, profile.id, ready])
 
   const saveCurrentWeight = () => {
     if (weight === null) return
@@ -260,6 +256,68 @@ export function ScaleLog() {
     setMessage('Desconectada. Puedes conectarla de nuevo cuando quieras.')
   }
 
+  const selectProfile = (profileId: string) => {
+    if (profileId === activeProfileId || !profiles.some((item) => item.id === profileId)) return
+    try {
+      saveAppData({ profiles, entries: allEntries, activeProfileId: profileId })
+      if (connected || weight !== null) disconnectScale()
+      setManualValue('')
+      setActiveProfileId(profileId)
+      setShowAll(false)
+      setMessage(`Perfil activo: ${profiles.find((item) => item.id === profileId)?.name ?? ''}.`)
+    } catch {
+      setMessage('No se pudo cambiar el perfil activo.')
+    }
+  }
+
+  const createProfile = (values: Omit<UserProfile, 'id' | 'createdAt'>) => {
+    const nextProfile: UserProfile = { ...values, id: crypto.randomUUID(), createdAt: new Date().toISOString() }
+    const nextProfiles = [...profiles, nextProfile]
+    try {
+      saveAppData({ profiles: nextProfiles, entries: allEntries, activeProfileId: nextProfile.id })
+      if (connected || weight !== null) disconnectScale()
+      setManualValue('')
+      setProfiles(nextProfiles)
+      setActiveProfileId(nextProfile.id)
+      setShowAll(false)
+      setMessage(`Perfil de ${nextProfile.name} creado.`)
+    } catch {
+      setMessage('No se pudo guardar el nuevo perfil en este dispositivo.')
+    }
+  }
+
+  const updateProfile = (updatedProfile: UserProfile) => {
+    const nextProfiles = profiles.map((item) => item.id === updatedProfile.id ? updatedProfile : item)
+    try {
+      saveAppData({ profiles: nextProfiles, entries: allEntries, activeProfileId })
+      setProfiles(nextProfiles)
+      setMessage(`Perfil de ${updatedProfile.name} guardado.`)
+    } catch {
+      setMessage('No se pudieron guardar los cambios del perfil.')
+    }
+  }
+
+  const deleteProfile = (profileId: string) => {
+    if (profiles.length <= 1) return
+    const nextProfiles = profiles.filter((item) => item.id !== profileId)
+    const nextEntries = allEntries.filter((entry) => entry.profileId !== profileId)
+    const nextActiveProfileId = profileId === activeProfileId ? nextProfiles[0].id : activeProfileId
+    try {
+      saveAppData({ profiles: nextProfiles, entries: nextEntries, activeProfileId: nextActiveProfileId })
+      if (profileId === activeProfileId) {
+        if (connected || weight !== null) disconnectScale()
+        setManualValue('')
+      }
+      setAllEntries(nextEntries)
+      setProfiles(nextProfiles)
+      setActiveProfileId(nextActiveProfileId)
+      setShowAll(false)
+      setMessage('Perfil y sus pesadas eliminados de este dispositivo.')
+    } catch {
+      setMessage('No se pudo eliminar el perfil. Los datos se conservaron.')
+    }
+  }
+
   const submitManual = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const value = Number(manualValue.replace(',', '.'))
@@ -298,7 +356,7 @@ export function ScaleLog() {
 
         {message && <div className="notice" role="status"><span>{message}</span><button aria-label="Cerrar aviso" onClick={() => setMessage('')}><X size={16} /></button></div>}
 
-        <UserProfileCard profile={profile} onSave={(nextProfile) => { setProfile(nextProfile); setMessage('Perfil guardado solo en este dispositivo.') }} />
+        {ready && profiles.length > 0 && <UserProfileCard profiles={profiles} activeProfileId={activeProfileId} recordCount={entries.length} onSelect={selectProfile} onCreate={createProfile} onSave={updateProfile} onDelete={deleteProfile} />}
         <WeightMetrics profile={profile} weightKg={metricsWeightKg} isCurrentReading={connected && weight !== null} />
 
         <section className="manual-section" aria-labelledby="manual-heading">

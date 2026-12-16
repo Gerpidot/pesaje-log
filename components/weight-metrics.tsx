@@ -1,4 +1,4 @@
-import type { UserProfile } from '@/components/user-profile'
+import type { UserProfile } from '@/lib/profile-storage'
 
 type WeightMetricsProps = {
   profile: UserProfile
