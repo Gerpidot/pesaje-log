@@ -8,7 +8,7 @@ type WeightCharacteristic = { value?: DataView; startNotifications: () => Promis
 type WeightService = { getCharacteristic: (uuid: string) => Promise<WeightCharacteristic> }
 type WeightGattServer = { getPrimaryService: (uuid: string) => Promise<WeightService> }
 type BluetoothDeviceLike = { name?: string | null; gatt?: { connect: () => Promise<WeightGattServer>; disconnect: () => void }; addEventListener: (name: 'gattserverdisconnected', listener: () => void) => void }
-type BluetoothNavigator = Navigator & { bluetooth?: { requestDevice: (options: { filters: Array<{ services: string[] }>; optionalServices: string[] }) => Promise<BluetoothDeviceLike> } }
+type BluetoothNavigator = Navigator & { bluetooth?: { requestDevice: (options: { acceptAllDevices: true; optionalServices: string[] }) => Promise<BluetoothDeviceLike> } }
 
 const STORAGE_KEY = 'pesada-historial-v1'
 const formatDate = (value: string) => new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
@@ -57,10 +57,17 @@ export function ScaleLog() {
       return
     }
     try {
-      const device = await bluetooth.requestDevice({ filters: [{ services: ['weight_scale'] }], optionalServices: ['battery_service'] })
+      const device = await bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: ['weight_scale', 'battery_service'] })
       const server = await device.gatt?.connect()
       if (!server) throw new Error('No se pudo conectar con la balanza.')
-      const service = await server.getPrimaryService('weight_scale')
+      let service: WeightService
+      try {
+        service = await server.getPrimaryService('weight_scale')
+      } catch {
+        device.gatt?.disconnect()
+        setMessage(`${device.name || 'La balanza'} fue detectada, pero usa un protocolo Bluetooth propio. Para leer su peso necesito la marca y el modelo.`)
+        return
+      }
       const characteristic = await service.getCharacteristic('weight_measurement')
       await characteristic.startNotifications()
       setDeviceName(device.name || 'Balanza Bluetooth')
@@ -80,8 +87,8 @@ export function ScaleLog() {
         setDeviceName('')
       })
     } catch (error) {
-      const detail = error instanceof Error ? error.message : ''
-      setMessage(detail.includes('cancel') ? 'Conexión cancelada.' : 'No se pudo conectar. Verifica que la balanza sea compatible con el perfil BLE de peso y esté encendida.')
+      const cancelled = error instanceof Error && (error.name === 'NotFoundError' || error.message.toLowerCase().includes('cancel'))
+      setMessage(cancelled ? 'Conexión cancelada.' : 'No se pudo conectar con el dispositivo Bluetooth. Verifica que esté encendido y cerca del teléfono.')
     }
   }
 
