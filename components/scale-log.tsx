@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bluetooth, BluetoothConnected, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, History, Plus, Scale, Signal, UserRound, X } from 'lucide-react'
+import { Bluetooth, BluetoothConnected, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, History, Plus, Scale, Signal, Trash2, UserRound, X } from 'lucide-react'
 import { UserProfileCard } from '@/components/user-profile'
 import { WeightMetrics } from '@/components/weight-metrics'
 import { loadAppData, saveAppData, type Entry, type UserProfile } from '@/lib/profile-storage'
@@ -93,8 +93,6 @@ export function ScaleLog() {
   const profile = profiles.find((item) => item.id === activeProfileId) ?? profiles[0] ?? EMPTY_PROFILE
   const entries = useMemo(() => allEntries.filter((entry) => entry.profileId === profile.id), [allEntries, profile.id])
   const latest = entries[0]
-  const sameUnitEntries = entries.filter((item) => item.unit === unit)
-  const average = useMemo(() => sameUnitEntries.length ? sameUnitEntries.reduce((sum, item) => sum + item.weight, 0) / sameUnitEntries.length : null, [sameUnitEntries])
   const metricsWeightKg = connected && weight !== null
     ? unit === 'lb' ? weight * 0.45359237 : weight
     : latest ? latest.unit === 'lb' ? latest.weight * 0.45359237 : latest.weight : null
@@ -319,6 +317,32 @@ export function ScaleLog() {
     }
   }
 
+  const deleteEntry = (entryId: string) => {
+    const entry = entries.find((item) => item.id === entryId)
+    if (!entry || !window.confirm(`¿Eliminar la pesada de ${entry.weight.toFixed(2)} ${entry.unit}? Esta acción no se puede deshacer.`)) return
+    const nextEntries = allEntries.filter((item) => item.id !== entryId)
+    try {
+      saveAppData({ profiles, entries: nextEntries, activeProfileId })
+      setAllEntries(nextEntries)
+      setMessage('Pesada eliminada del historial.')
+    } catch {
+      setMessage('No se pudo eliminar la pesada. Los datos se conservaron.')
+    }
+  }
+
+  const clearProfileHistory = () => {
+    if (!entries.length || !window.confirm(`¿Eliminar las ${entries.length} pesadas del historial de ${profile.name}? Los perfiles y sus datos no se modificarán.`)) return
+    const nextEntries = allEntries.filter((entry) => entry.profileId !== profile.id)
+    try {
+      saveAppData({ profiles, entries: nextEntries, activeProfileId })
+      setAllEntries(nextEntries)
+      setShowAll(false)
+      setMessage(`Se eliminaron todas las pesadas de ${profile.name}.`)
+    } catch {
+      setMessage('No se pudo borrar el historial. Los datos se conservaron.')
+    }
+  }
+
   const submitManual = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const value = Number(manualValue.replace(',', '.'))
@@ -374,8 +398,8 @@ export function ScaleLog() {
         </section>}
 
         {activeView === 'historial' && <section className="history-section" aria-labelledby="history-heading">
-          <div className="section-heading history-heading"><div><p className="eyebrow">TU CAMINO</p><h2 id="history-heading">Historial</h2></div><span className="history-count">{entries.length} {entries.length === 1 ? 'pesada' : 'pesadas'}</span></div>
-          {entries.length === 0 ? <div className="empty-state"><History size={22} aria-hidden="true" /><p>Aún no hay pesadas</p><span>La primera es el comienzo del registro.</span></div> : <div className="entry-list">{visibleEntries.map((entry) => <article className="entry-row" key={entry.id}><span className="entry-marker" aria-hidden="true" /><div className="entry-info"><strong>{formatDate(entry.createdAt)}</strong><span>{entry.source === 'Bluetooth' ? 'Balanza Bluetooth' : 'Registro manual'}</span></div><div className="entry-measure"><strong>{entry.weight.toFixed(2)}</strong><span>{entry.unit}</span></div></article>)}</div>}
+          <div className="section-heading history-heading"><div><p className="eyebrow">TU CAMINO</p><h2 id="history-heading">Historial</h2></div><div className="history-actions"><span className="history-count">{entries.length} {entries.length === 1 ? 'pesada' : 'pesadas'}</span>{entries.length > 0 && <button type="button" className="text-button delete-history-button" onClick={clearProfileHistory}>Borrar historial</button>}</div></div>
+          {entries.length === 0 ? <div className="empty-state"><History size={22} aria-hidden="true" /><p>Aún no hay pesadas</p><span>La primera es el comienzo del registro.</span></div> : <div className="entry-list">{visibleEntries.map((entry) => <article className="entry-row" key={entry.id}><span className="entry-marker" aria-hidden="true" /><div className="entry-info"><strong>{formatDate(entry.createdAt)}</strong><span>{entry.source === 'Bluetooth' ? 'Balanza Bluetooth' : 'Registro manual'}</span></div><div className="entry-measure"><strong>{entry.weight.toFixed(2)}</strong><span>{entry.unit}</span></div><button type="button" className="delete-entry-button" aria-label={`Eliminar pesada de ${entry.weight.toFixed(2)} ${entry.unit}, ${formatDate(entry.createdAt)}`} onClick={() => deleteEntry(entry.id)}><Trash2 size={16} aria-hidden="true" /></button></article>)}</div>}
           {entries.length > 4 && <button className="text-button show-more" onClick={() => setShowAll((value) => !value)}>{showAll ? 'Mostrar menos' : 'Ver todas las pesadas'} <ChevronRight size={16} aria-hidden="true" /></button>}
         </section>}
 
@@ -386,7 +410,7 @@ export function ScaleLog() {
           <button type="button" className={`bottom-nav-item ${activeView === 'perfiles' ? 'is-active' : ''}`} aria-current={activeView === 'perfiles' ? 'page' : undefined} onClick={() => setActiveView('perfiles')}><UserRound aria-hidden="true" /><span>Perfiles</span></button>
         </nav>
 
-        <footer className="app-footer"><span>Este dispositivo</span><span className="footer-divider" /><span>{average !== null ? `Promedio · ${average.toFixed(1)} ${unit}` : 'Tus datos, bajo tu control'}</span><button className="help-button" aria-label="Cómo conectar la balanza" title="Cómo conectar tu IF928B" onClick={() => setMessage('No la emparejes desde Ajustes. En Chrome Android, conecta el IF928B desde aquí, súbete una vez para despertarla, bájate y sigue el aviso para la segunda subida.')}><CircleHelp size={16} aria-hidden="true" /></button></footer>
+        {activeView === 'pesadas' && <footer className="app-footer"><button className="help-button" aria-label="Cómo conectar la balanza" title="Cómo conectar tu IF928B" onClick={() => setMessage('No la emparejes desde Ajustes. En Chrome Android, conecta el IF928B desde aquí, súbete una vez para despertarla, bájate y sigue el aviso para la segunda subida.')}><CircleHelp size={16} aria-hidden="true" /> Ayuda para conectar</button></footer>}
       </div>
     </main>
   )
