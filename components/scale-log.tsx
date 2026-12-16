@@ -50,6 +50,8 @@ export function ScaleLog() {
   const [message, setMessage] = useState('')
   const [ready, setReady] = useState(false)
   const [showAll, setShowAll] = useState(false)
+  const [notificationCount, setNotificationCount] = useState(0)
+  const [lastPacketHex, setLastPacketHex] = useState('')
 
   useEffect(() => {
     try {
@@ -117,11 +119,16 @@ export function ScaleLog() {
       }
       await characteristic.startNotifications()
       setDeviceName(device.name || 'Balanza Bluetooth')
+      setNotificationCount(0)
+      setLastPacketHex('')
       setConnected(true)
       setMessage('Balanza conectada. Súbete para recibir una lectura.')
       characteristic.addEventListener('characteristicvaluechanged', (event) => {
         const data = (event.target as EventTarget & { value?: DataView }).value
         if (!data) return
+        const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        setNotificationCount((count) => count + 1)
+        setLastPacketHex(Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0').toUpperCase()).join(' '))
         const reading = parseWeight(data)
         if (!reading) return
         setWeight(reading.weight)
@@ -186,7 +193,7 @@ export function ScaleLog() {
           <div className="card-topline"><span id="weight-heading">PESO ACTUAL</span><span className={`connection-state ${connected ? 'is-connected' : ''}`}><span className="status-dot" />{connected ? 'Conectada' : 'Sin conexión'}</span></div>
           <div className="weight-reading" aria-live="polite"><span className="weight-value">{weight !== null ? weight.toFixed(2) : '— —'}</span><span className="weight-unit">{weight !== null ? unit : 'kg'}</span></div>
           <div className="reading-note">{connected ? deviceName : latest ? `Última pesada · ${formatDate(latest.createdAt)}` : 'Tu próxima lectura aparecerá aquí'}</div>
-          {connected && weight !== null ? <button className="primary-button save-live" onClick={() => saveWeight(weight, 'Bluetooth', unit)}><Check size={18} aria-hidden="true" /> Guardar pesada</button> : connected ? <div className="ready-note"><Signal size={16} aria-hidden="true" /> Esperando lectura de la balanza</div> : <button className="primary-button" onClick={connectScale}><Bluetooth size={18} aria-hidden="true" /> Conectar balanza</button>}
+          {connected && weight !== null ? <button className="primary-button save-live" onClick={() => saveWeight(weight, 'Bluetooth', unit)}><Check size={18} aria-hidden="true" /> Guardar pesada</button> : connected ? <div className="ready-note" role="status"><Signal size={16} aria-hidden="true" /><span>{notificationCount === 0 ? 'Conectada · 0 avisos recibidos. Súbete a la balanza.' : `Avisos recibidos: ${notificationCount}`}{lastPacketHex && <small className="bluetooth-packet">Último paquete: {lastPacketHex}</small>}</span></div> : <button className="primary-button" onClick={connectScale}><Bluetooth size={18} aria-hidden="true" /> Conectar balanza</button>}
           {connected && <button className="text-button disconnect-button" onClick={disconnectScale}><BluetoothConnected size={16} aria-hidden="true" /> Desconectar</button>}
         </section>
 

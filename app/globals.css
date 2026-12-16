@@ -65,7 +65,9 @@ button { cursor: pointer; }
 .primary-button { width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 20px; border: 0; border-radius: 12px; background: var(--primary); color: var(--primary-foreground); font-size: 14px; font-weight: 650; transition: opacity .18s ease, transform .18s ease; }
 .primary-button:hover { opacity: .92; }
 .primary-button:active { transform: scale(.99); }
-.ready-note { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 20px; border: 1px solid var(--border); border-radius: 12px; color: var(--muted-foreground); font-size: 13px; }
+.ready-note { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 20px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--muted-foreground); font-size: 13px; }
+.ready-note > span { min-width: 0; text-align: center; }
+.bluetooth-packet { display: block; margin-top: 4px; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 11px; }
 .save-live { background: #1b665b; }
 .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; background: transparent; color: var(--primary); font-size: 12px; font-weight: 650; }
 .disconnect-button { width: 100%; margin-top: 12px; }
