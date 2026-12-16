@@ -1,0 +1,152 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Bluetooth, BluetoothConnected, Check, ChevronRight, CircleHelp, History, Plus, Scale, Signal, X } from 'lucide-react'
+
+type Entry = { id: string; weight: number; unit: 'kg' | 'lb'; createdAt: string; source: 'Bluetooth' | 'Manual' }
+type WeightCharacteristic = { value?: DataView; startNotifications: () => Promise<unknown>; addEventListener: (name: 'characteristicvaluechanged', listener: (event: Event) => void) => void }
+type WeightService = { getCharacteristic: (uuid: string) => Promise<WeightCharacteristic> }
+type WeightGattServer = { getPrimaryService: (uuid: string) => Promise<WeightService> }
+type BluetoothDeviceLike = { name?: string | null; gatt?: { connect: () => Promise<WeightGattServer>; disconnect: () => void }; addEventListener: (name: 'gattserverdisconnected', listener: () => void) => void }
+type BluetoothNavigator = Navigator & { bluetooth?: { requestDevice: (options: { filters: Array<{ services: string[] }>; optionalServices: string[] }) => Promise<BluetoothDeviceLike> } }
+
+const STORAGE_KEY = 'pesada-historial-v1'
+const formatDate = (value: string) => new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
+
+export function ScaleLog() {
+  const [entries, setEntries] = useState<Entry[]>([])
+  const [weight, setWeight] = useState<number | null>(null)
+  const [connected, setConnected] = useState(false)
+  const [deviceName, setDeviceName] = useState('')
+  const [unit, setUnit] = useState<'kg' | 'lb'>('kg')
+  const [manualValue, setManualValue] = useState('')
+  const [message, setMessage] = useState('')
+  const [ready, setReady] = useState(false)
+  const [showAll, setShowAll] = useState(false)
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY)
+      if (saved) setEntries(JSON.parse(saved) as Entry[])
+    } catch {
+      setMessage('No se pudo leer el historial guardado en este dispositivo.')
+    }
+    setReady(true)
+    if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
+    if (ready) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
+  }, [entries, ready])
+
+  const latest = entries[0]
+  const sameUnitEntries = entries.filter((item) => item.unit === unit)
+  const average = useMemo(() => sameUnitEntries.length ? sameUnitEntries.reduce((sum, item) => sum + item.weight, 0) / sameUnitEntries.length : null, [sameUnitEntries])
+
+  const saveWeight = useCallback((value: number, source: Entry['source'], valueUnit: Entry['unit']) => {
+    if (!Number.isFinite(value) || value <= 0 || value > 1000) return
+    setEntries((current) => [{ id: crypto.randomUUID(), weight: value, unit: valueUnit, createdAt: new Date().toISOString(), source }, ...current])
+    setMessage('Pesada guardada en este celular.')
+  }, [])
+
+  const connectScale = async () => {
+    setMessage('')
+    const bluetooth = (navigator as BluetoothNavigator).bluetooth
+    if (!bluetooth) {
+      setMessage('Este navegador no permite Bluetooth LE. Prueba Chrome en Android o registra la pesada manualmente.')
+      return
+    }
+    try {
+      const device = await bluetooth.requestDevice({ filters: [{ services: ['weight_scale'] }], optionalServices: ['battery_service'] })
+      const server = await device.gatt?.connect()
+      if (!server) throw new Error('No se pudo conectar con la balanza.')
+      const service = await server.getPrimaryService('weight_scale')
+      const characteristic = await service.getCharacteristic('weight_measurement')
+      await characteristic.startNotifications()
+      setDeviceName(device.name || 'Balanza Bluetooth')
+      setConnected(true)
+      setMessage('Balanza conectada. Súbete para recibir una lectura.')
+      characteristic.addEventListener('characteristicvaluechanged', (event) => {
+        const data = (event.target as EventTarget & { value?: DataView }).value
+        if (!data) return
+        const flags = data.getUint8(0)
+        const pounds = (flags & 1) === 1
+        const measured = data.getUint16(1, true) * (pounds ? 0.01 : 0.005)
+        setWeight(measured)
+        setUnit(pounds ? 'lb' : 'kg')
+      })
+      device.addEventListener('gattserverdisconnected', () => {
+        setConnected(false)
+        setDeviceName('')
+      })
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : ''
+      setMessage(detail.includes('cancel') ? 'Conexión cancelada.' : 'No se pudo conectar. Verifica que la balanza sea compatible con el perfil BLE de peso y esté encendida.')
+    }
+  }
+
+  const disconnectScale = () => {
+    setConnected(false)
+    setDeviceName('')
+    setMessage('Desconectada. Puedes conectarla de nuevo cuando quieras.')
+  }
+
+  const submitManual = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const value = Number(manualValue.replace(',', '.'))
+    if (!Number.isFinite(value) || value <= 0 || value > 1000) {
+      setMessage('Escribe un peso válido mayor que cero.')
+      return
+    }
+    saveWeight(value, 'Manual', unit)
+    setManualValue('')
+  }
+
+  const visibleEntries = showAll ? entries : entries.slice(0, 4)
+
+  return (
+    <main className="app-shell">
+      <div className="app-frame">
+        <header className="topbar">
+          <a className="brand" href="#inicio" aria-label="Peso, inicio"><span className="brand-mark"><Scale aria-hidden="true" /></span><span>PESO<span className="brand-dot">.</span></span></a>
+          <span className="local-badge"><span className="status-dot" /> Solo en este celu</span>
+        </header>
+
+        <section className="welcome" id="inicio">
+          <p className="eyebrow">TU REGISTRO PERSONAL</p>
+          <h1>Un dato a la vez.</h1>
+          <p className="welcome-copy">Conecta tu balanza y guarda tus pesadas de forma simple.</p>
+        </section>
+
+        <section className="weigh-card" aria-labelledby="weight-heading">
+          <div className="card-topline"><span id="weight-heading">PESO ACTUAL</span><span className={`connection-state ${connected ? 'is-connected' : ''}`}><span className="status-dot" />{connected ? 'Conectada' : 'Sin conexión'}</span></div>
+          <div className="weight-reading" aria-live="polite"><span className="weight-value">{weight !== null ? weight.toFixed(2) : '— —'}</span><span className="weight-unit">{weight !== null ? unit : 'kg'}</span></div>
+          <div className="reading-note">{connected ? deviceName : latest ? `Última pesada · ${formatDate(latest.createdAt)}` : 'Tu próxima lectura aparecerá aquí'}</div>
+          {connected && weight !== null ? <button className="primary-button save-live" onClick={() => saveWeight(weight, 'Bluetooth', unit)}><Check size={18} aria-hidden="true" /> Guardar pesada</button> : connected ? <div className="ready-note"><Signal size={16} aria-hidden="true" /> Esperando lectura de la balanza</div> : <button className="primary-button" onClick={connectScale}><Bluetooth size={18} aria-hidden="true" /> Conectar balanza</button>}
+          {connected && <button className="text-button disconnect-button" onClick={disconnectScale}><BluetoothConnected size={16} aria-hidden="true" /> Desconectar</button>}
+        </section>
+
+        {message && <div className="notice" role="status"><span>{message}</span><button aria-label="Cerrar aviso" onClick={() => setMessage('')}><X size={16} /></button></div>}
+
+        <section className="manual-section" aria-labelledby="manual-heading">
+          <div className="section-heading"><div><p className="eyebrow">TAMBIÉN PUEDES</p><h2 id="manual-heading">Anotar a mano</h2></div><span className="manual-icon"><Plus size={19} aria-hidden="true" /></span></div>
+          <form className="manual-form" onSubmit={submitManual}>
+            <label className="sr-only" htmlFor="manual-weight">Peso en kilogramos o libras</label>
+            <input id="manual-weight" inputMode="decimal" type="text" placeholder="Ej. 68,4" value={manualValue} onChange={(event) => setManualValue(event.target.value)} />
+            <label className="sr-only" htmlFor="weight-unit">Unidad</label>
+            <select id="weight-unit" value={unit} onChange={(event) => setUnit(event.target.value as 'kg' | 'lb')}><option value="kg">kg</option><option value="lb">lb</option></select>
+            <button className="manual-submit" type="submit" aria-label="Guardar peso manual"><ChevronRight size={20} aria-hidden="true" /></button>
+          </form>
+        </section>
+
+        <section className="history-section" aria-labelledby="history-heading">
+          <div className="section-heading history-heading"><div><p className="eyebrow">TU CAMINO</p><h2 id="history-heading">Historial</h2></div><span className="history-count">{entries.length} {entries.length === 1 ? 'pesada' : 'pesadas'}</span></div>
+          {entries.length === 0 ? <div className="empty-state"><History size={22} aria-hidden="true" /><p>Aún no hay pesadas</p><span>La primera es el comienzo del registro.</span></div> : <div className="entry-list">{visibleEntries.map((entry) => <article className="entry-row" key={entry.id}><span className="entry-marker" aria-hidden="true" /><div className="entry-info"><strong>{formatDate(entry.createdAt)}</strong><span>{entry.source === 'Bluetooth' ? 'Balanza Bluetooth' : 'Registro manual'}</span></div><div className="entry-measure"><strong>{entry.weight.toFixed(2)}</strong><span>{entry.unit}</span></div></article>)}</div>}
+          {entries.length > 4 && <button className="text-button show-more" onClick={() => setShowAll((value) => !value)}>{showAll ? 'Mostrar menos' : 'Ver todas las pesadas'} <ChevronRight size={16} aria-hidden="true" /></button>}
+        </section>
+
+        <footer className="app-footer"><span>Este dispositivo</span><span className="footer-divider" /><span>{average !== null ? `Promedio · ${average.toFixed(1)} ${unit}` : 'Tus datos, bajo tu control'}</span><button className="help-button" aria-label="Información sobre Bluetooth" title="La conexión requiere una balanza compatible con BLE Weight Scale y un navegador con soporte Bluetooth."><CircleHelp size={16} aria-hidden="true" /></button></footer>
+      </div>
+    </main>
+  )
+}
