@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bluetooth, BluetoothConnected, Check, ChevronRight, CircleHelp, History, Plus, Scale, Signal, X } from 'lucide-react'
+import { Bluetooth, BluetoothConnected, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, History, Plus, Scale, Signal, UserRound, X } from 'lucide-react'
 import { UserProfileCard } from '@/components/user-profile'
 import { WeightMetrics } from '@/components/weight-metrics'
 import { loadAppData, saveAppData, type Entry, type UserProfile } from '@/lib/profile-storage'
@@ -65,6 +65,7 @@ export function ScaleLog() {
   const [message, setMessage] = useState('')
   const [ready, setReady] = useState(false)
   const [showAll, setShowAll] = useState(false)
+  const [activeView, setActiveView] = useState<'pesadas' | 'historial' | 'reportes' | 'perfiles'>('pesadas')
   const [notificationCount, setNotificationCount] = useState(0)
   const [lastPacketHex, setLastPacketHex] = useState('')
   const [packetHistory, setPacketHistory] = useState<string[]>([])
@@ -341,10 +342,11 @@ export function ScaleLog() {
 
         <section className="welcome" id="inicio">
           <p className="eyebrow">TU REGISTRO PERSONAL</p>
-          <h1>Un dato a la vez.</h1>
-          <p className="welcome-copy">Conecta tu balanza y guarda tus pesadas de forma simple.</p>
+          <h1>{activeView === 'pesadas' ? 'Un dato a la vez.' : activeView === 'historial' ? 'Tu historial.' : activeView === 'reportes' ? 'Tus indicadores.' : 'Tus perfiles.'}</h1>
+          <p className="welcome-copy">{activeView === 'pesadas' ? 'Conecta tu balanza y guarda tus pesadas de forma simple.' : activeView === 'historial' ? 'Consulta las mediciones guardadas para este perfil.' : activeView === 'reportes' ? 'Una lectura orientativa de tu evolución y tus datos.' : 'Administra las personas que usan este dispositivo.'}</p>
         </section>
 
+        {activeView === 'pesadas' && <>
         <section className="weigh-card" aria-labelledby="weight-heading">
           <div className="card-topline"><span id="weight-heading">PESO ACTUAL</span><span className={`connection-state ${connected ? 'is-connected' : ''}`}><span className="status-dot" />{connected ? 'Conectada' : 'Sin conexión'}</span></div>
           <div className="weight-reading" aria-live="polite"><span className="weight-value">{weight !== null ? weight.toFixed(2) : '— —'}</span><span className="weight-unit">{weight !== null ? unit : 'kg'}</span></div>
@@ -353,13 +355,14 @@ export function ScaleLog() {
           {connected && packetHistory.length > 0 && <button type="button" className="text-button packet-copy-button" onClick={copyPacketHistory}>Copiar últimos {packetHistory.length} avisos</button>}
           {connected && <button className="text-button disconnect-button" onClick={disconnectScale}><BluetoothConnected size={16} aria-hidden="true" /> Desconectar</button>}
         </section>
+        </>}
 
         {message && <div className="notice" role="status"><span>{message}</span><button aria-label="Cerrar aviso" onClick={() => setMessage('')}><X size={16} /></button></div>}
 
-        {ready && profiles.length > 0 && <UserProfileCard profiles={profiles} activeProfileId={activeProfileId} recordCount={entries.length} onSelect={selectProfile} onCreate={createProfile} onSave={updateProfile} onDelete={deleteProfile} />}
-        <WeightMetrics profile={profile} weightKg={metricsWeightKg} isCurrentReading={connected && weight !== null} />
+        {activeView === 'perfiles' && ready && profiles.length > 0 && <UserProfileCard profiles={profiles} activeProfileId={activeProfileId} recordCount={entries.length} onSelect={selectProfile} onCreate={createProfile} onSave={updateProfile} onDelete={deleteProfile} />}
+        {activeView === 'reportes' && <WeightMetrics profile={profile} weightKg={metricsWeightKg} isCurrentReading={connected && weight !== null} />}
 
-        <section className="manual-section" aria-labelledby="manual-heading">
+        {activeView === 'pesadas' && <section className="manual-section" aria-labelledby="manual-heading">
           <div className="section-heading"><div><p className="eyebrow">TAMBIÉN PUEDES</p><h2 id="manual-heading">Anotar a mano</h2></div><span className="manual-icon"><Plus size={19} aria-hidden="true" /></span></div>
           <form className="manual-form" onSubmit={submitManual}>
             <label className="sr-only" htmlFor="manual-weight">Peso en kilogramos o libras</label>
@@ -368,13 +371,20 @@ export function ScaleLog() {
             <select id="weight-unit" value={unit} onChange={(event) => setUnit(event.target.value as 'kg' | 'lb')}><option value="kg">kg</option><option value="lb">lb</option></select>
             <button className="manual-submit" type="submit" aria-label="Guardar peso manual"><ChevronRight size={20} aria-hidden="true" /></button>
           </form>
-        </section>
+        </section>}
 
-        <section className="history-section" aria-labelledby="history-heading">
+        {activeView === 'historial' && <section className="history-section" aria-labelledby="history-heading">
           <div className="section-heading history-heading"><div><p className="eyebrow">TU CAMINO</p><h2 id="history-heading">Historial</h2></div><span className="history-count">{entries.length} {entries.length === 1 ? 'pesada' : 'pesadas'}</span></div>
           {entries.length === 0 ? <div className="empty-state"><History size={22} aria-hidden="true" /><p>Aún no hay pesadas</p><span>La primera es el comienzo del registro.</span></div> : <div className="entry-list">{visibleEntries.map((entry) => <article className="entry-row" key={entry.id}><span className="entry-marker" aria-hidden="true" /><div className="entry-info"><strong>{formatDate(entry.createdAt)}</strong><span>{entry.source === 'Bluetooth' ? 'Balanza Bluetooth' : 'Registro manual'}</span></div><div className="entry-measure"><strong>{entry.weight.toFixed(2)}</strong><span>{entry.unit}</span></div></article>)}</div>}
           {entries.length > 4 && <button className="text-button show-more" onClick={() => setShowAll((value) => !value)}>{showAll ? 'Mostrar menos' : 'Ver todas las pesadas'} <ChevronRight size={16} aria-hidden="true" /></button>}
-        </section>
+        </section>}
+
+        <nav className="bottom-nav" aria-label="Secciones principales">
+          <button type="button" className={`bottom-nav-item ${activeView === 'pesadas' ? 'is-active' : ''}`} aria-current={activeView === 'pesadas' ? 'page' : undefined} onClick={() => setActiveView('pesadas')}><Scale aria-hidden="true" /><span>Pesadas</span></button>
+          <button type="button" className={`bottom-nav-item ${activeView === 'historial' ? 'is-active' : ''}`} aria-current={activeView === 'historial' ? 'page' : undefined} onClick={() => setActiveView('historial')}><History aria-hidden="true" /><span>Historial</span></button>
+          <button type="button" className={`bottom-nav-item ${activeView === 'reportes' ? 'is-active' : ''}`} aria-current={activeView === 'reportes' ? 'page' : undefined} onClick={() => setActiveView('reportes')}><ChartNoAxesCombined aria-hidden="true" /><span>Reportes</span></button>
+          <button type="button" className={`bottom-nav-item ${activeView === 'perfiles' ? 'is-active' : ''}`} aria-current={activeView === 'perfiles' ? 'page' : undefined} onClick={() => setActiveView('perfiles')}><UserRound aria-hidden="true" /><span>Perfiles</span></button>
+        </nav>
 
         <footer className="app-footer"><span>Este dispositivo</span><span className="footer-divider" /><span>{average !== null ? `Promedio · ${average.toFixed(1)} ${unit}` : 'Tus datos, bajo tu control'}</span><button className="help-button" aria-label="Cómo conectar la balanza" title="Cómo conectar tu IF928B" onClick={() => setMessage('No la emparejes desde Ajustes. En Chrome Android, conecta el IF928B desde aquí, súbete una vez para despertarla, bájate y sigue el aviso para la segunda subida.')}><CircleHelp size={16} aria-hidden="true" /></button></footer>
       </div>
