@@ -1,7 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bluetooth, BluetoothConnected, Check, ChevronRight, CircleHelp, History, Plus, Scale, Signal, X } from 'lucide-react'
+import { UserProfileCard, type UserProfile } from '@/components/user-profile'
+import { WeightMetrics } from '@/components/weight-metrics'
 
 type Entry = { id: string; weight: number; unit: 'kg' | 'lb'; createdAt: string; source: 'Bluetooth' | 'Manual' }
 type WeightCharacteristic = { value?: DataView; startNotifications: () => Promise<unknown>; addEventListener: (name: 'characteristicvaluechanged', listener: (event: Event) => void) => void; writeValueWithResponse?: (value: BufferSource) => Promise<void> }
@@ -11,6 +13,7 @@ type BluetoothDeviceLike = { name?: string | null; gatt?: { connect: () => Promi
 type BluetoothNavigator = Navigator & { bluetooth?: { requestDevice: (options: { acceptAllDevices: true; optionalServices: string[] }) => Promise<BluetoothDeviceLike> } }
 type ParsedWeight = { weight: number; unit: 'kg' | 'lb' }
 type WeightParser = (data: DataView) => ParsedWeight | null
+type WeighingStep = 'idle' | 'wake' | 'step-off' | 'second' | 'reading'
 
 const SENSUN_PROFILES = [
   { service: '0000fff0-0000-1000-8000-00805f9b34fb', measurement: '0000fff1-0000-1000-8000-00805f9b34fb', write: '0000fff2-0000-1000-8000-00805f9b34fb' },
@@ -49,6 +52,8 @@ const parseSenssunWeight: WeightParser = (data) => {
 }
 
 const STORAGE_KEY = 'pesada-historial-v1'
+const PROFILE_STORAGE_KEY = 'peso-perfil-unico-v1'
+const DEFAULT_PROFILE: UserProfile = { heightCm: null, age: null, sex: 'unspecified' }
 const formatDate = (value: string) => new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 
 export function ScaleLog() {
@@ -64,13 +69,30 @@ export function ScaleLog() {
   const [notificationCount, setNotificationCount] = useState(0)
   const [lastPacketHex, setLastPacketHex] = useState('')
   const [packetHistory, setPacketHistory] = useState<string[]>([])
+  const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE)
+  const [weighingStep, setWeighingStep] = useState<WeighingStep>('idle')
+  const weighingStepRef = useRef<WeighingStep>('idle')
+  const deviceRef = useRef<BluetoothDeviceLike | null>(null)
+  const updateWeighingStep = useCallback((step: WeighingStep) => {
+    weighingStepRef.current = step
+    setWeighingStep(step)
+  }, [])
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY)
       if (saved) setEntries(JSON.parse(saved) as Entry[])
+      const savedProfile = window.localStorage.getItem(PROFILE_STORAGE_KEY)
+      if (savedProfile) {
+        const parsed = JSON.parse(savedProfile) as Partial<UserProfile>
+        setProfile({
+          heightCm: typeof parsed.heightCm === 'number' && Number.isFinite(parsed.heightCm) ? parsed.heightCm : null,
+          age: typeof parsed.age === 'number' && Number.isInteger(parsed.age) ? parsed.age : null,
+          sex: parsed.sex === 'female' || parsed.sex === 'male' ? parsed.sex : 'unspecified',
+        })
+      }
     } catch {
-      setMessage('No se pudo leer el historial guardado en este dispositivo.')
+      setMessage('No se pudo leer la información guardada en este dispositivo.')
     }
     setReady(true)
     if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => undefined)
@@ -80,15 +102,28 @@ export function ScaleLog() {
     if (ready) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
   }, [entries, ready])
 
+  useEffect(() => {
+    if (ready) window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile))
+  }, [profile, ready])
+
   const latest = entries[0]
   const sameUnitEntries = entries.filter((item) => item.unit === unit)
   const average = useMemo(() => sameUnitEntries.length ? sameUnitEntries.reduce((sum, item) => sum + item.weight, 0) / sameUnitEntries.length : null, [sameUnitEntries])
+  const metricsWeightKg = connected && weight !== null
+    ? unit === 'lb' ? weight * 0.45359237 : weight
+    : latest ? latest.unit === 'lb' ? latest.weight * 0.45359237 : latest.weight : null
 
   const saveWeight = useCallback((value: number, source: Entry['source'], valueUnit: Entry['unit']) => {
     if (!Number.isFinite(value) || value <= 0 || value > 1000) return
     setEntries((current) => [{ id: crypto.randomUUID(), weight: value, unit: valueUnit, createdAt: new Date().toISOString(), source }, ...current])
     setMessage('Pesada guardada en este dispositivo.')
   }, [])
+
+  const saveCurrentWeight = () => {
+    if (weight === null) return
+    saveWeight(weight, 'Bluetooth', unit)
+    if (!connected) updateWeighingStep('idle')
+  }
 
   const copyPacketHistory = async () => {
     try {
@@ -102,16 +137,18 @@ export function ScaleLog() {
   const connectScale = async () => {
 
     setMessage('')
+    setWeight(null)
     const bluetooth = (navigator as BluetoothNavigator).bluetooth
     if (!bluetooth) {
       setMessage('Este navegador no permite Bluetooth LE. Prueba Chrome en Android o registra la pesada manualmente.')
       return
     }
     try {
-      const device = await bluetooth.requestDevice({
+      const device = deviceRef.current?.gatt ? deviceRef.current : await bluetooth.requestDevice({
         acceptAllDevices: true,
         optionalServices: ['weight_scale', 'battery_service', ...SENSUN_PROFILES.map((profile) => profile.service)],
       })
+      deviceRef.current = device
       const server = await device.gatt?.connect()
       if (!server) throw new Error('No se pudo conectar con la balanza.')
       let characteristic: WeightCharacteristic | undefined
@@ -139,13 +176,14 @@ export function ScaleLog() {
         setMessage(`${device.name || 'La balanza'} fue detectada, pero no expone un perfil de peso compatible.`)
         return
       }
+      if (weighingStepRef.current === 'idle' || weighingStepRef.current === 'reading') updateWeighingStep('wake')
       await characteristic.startNotifications()
       setDeviceName(device.name || 'Balanza Bluetooth')
       setNotificationCount(0)
       setLastPacketHex('')
       setPacketHistory([])
       setConnected(true)
-      setMessage('Balanza conectada. Súbete para recibir una lectura.')
+      setMessage('Conectada. Súbete una vez para activar la balanza; te guiaremos para la segunda subida.')
       characteristic.addEventListener('characteristicvaluechanged', (event) => {
         const data = (event.target as EventTarget & { value?: DataView }).value
         if (!data) return
@@ -154,10 +192,28 @@ export function ScaleLog() {
         setNotificationCount((count) => count + 1)
         setLastPacketHex(packetHex)
         setPacketHistory((packets) => [...packets, packetHex].slice(-32))
+        const ifB2Reading = parseIfB2Weight(data)
+        if (ifB2Reading) {
+          const currentStep = weighingStepRef.current
+          if (currentStep === 'wake') {
+            updateWeighingStep('step-off')
+            setMessage('La balanza ya se activó. Bájate y luego prepara la segunda subida para medir.')
+            return
+          }
+          if (currentStep === 'step-off' || (currentStep !== 'second' && currentStep !== 'reading')) return
+          setWeight(ifB2Reading.weight)
+          setUnit(ifB2Reading.unit)
+          if (currentStep === 'second') {
+            updateWeighingStep('reading')
+            setMessage('Lectura de la segunda subida recibida. Revísala antes de guardarla.')
+          }
+          return
+        }
         const reading = parseWeight(data)
         if (!reading) return
         setWeight(reading.weight)
         setUnit(reading.unit)
+        updateWeighingStep('reading')
       })
       if (writeCharacteristic?.writeValueWithResponse) {
         const now = new Date()
@@ -172,8 +228,15 @@ export function ScaleLog() {
         }
       }
       device.addEventListener('gattserverdisconnected', () => {
+        if (weighingStepRef.current === 'wake') updateWeighingStep('step-off')
         setConnected(false)
         setDeviceName('')
+        if (weighingStepRef.current !== 'reading') setWeight(null)
+        if (weighingStepRef.current === 'step-off' || weighingStepRef.current === 'second') {
+          setMessage('La balanza se durmió. Toca Reconectar para continuar con la segunda subida.')
+        } else if (weighingStepRef.current === 'reading') {
+          setMessage('La balanza se durmió; tu lectura sigue disponible para guardarla.')
+        }
       })
     } catch (error) {
       const cancelled = error instanceof Error && (error.name === 'NotFoundError' || error.message.toLowerCase().includes('cancel'))
@@ -181,9 +244,19 @@ export function ScaleLog() {
     }
   }
 
+  const prepareSecondWeighing = () => {
+    updateWeighingStep('second')
+    setMessage('Ahora súbete por segunda vez. La lectura nueva aparecerá aquí para que puedas guardarla.')
+  }
+
   const disconnectScale = () => {
+    updateWeighingStep('idle')
+    const device = deviceRef.current
+    deviceRef.current = null
+    device?.gatt?.disconnect()
     setConnected(false)
     setDeviceName('')
+    setWeight(null)
     setMessage('Desconectada. Puedes conectarla de nuevo cuando quieras.')
   }
 
@@ -217,13 +290,16 @@ export function ScaleLog() {
         <section className="weigh-card" aria-labelledby="weight-heading">
           <div className="card-topline"><span id="weight-heading">PESO ACTUAL</span><span className={`connection-state ${connected ? 'is-connected' : ''}`}><span className="status-dot" />{connected ? 'Conectada' : 'Sin conexión'}</span></div>
           <div className="weight-reading" aria-live="polite"><span className="weight-value">{weight !== null ? weight.toFixed(2) : '— —'}</span><span className="weight-unit">{weight !== null ? unit : 'kg'}</span></div>
-          <div className="reading-note">{connected ? deviceName : latest ? `Última pesada · ${formatDate(latest.createdAt)}` : 'Tu próxima lectura aparecerá aquí'}</div>
-          {connected && weight !== null ? <button className="primary-button save-live" onClick={() => saveWeight(weight, 'Bluetooth', unit)}><Check size={18} aria-hidden="true" /> Guardar pesada</button> : connected ? <div className="ready-note" role="status"><Signal size={16} aria-hidden="true" /><span>{notificationCount === 0 ? 'Conectada · 0 avisos recibidos. Súbete a la balanza.' : `Avisos recibidos: ${notificationCount}`}{lastPacketHex && <small className="bluetooth-packet">Último paquete: {lastPacketHex}</small>}</span></div> : <button className="primary-button" onClick={connectScale}><Bluetooth size={18} aria-hidden="true" /> Conectar balanza</button>}
+          <div className="reading-note">{connected ? deviceName : weighingStep === 'reading' && weight !== null ? 'Lectura lista para guardar' : latest ? `Última pesada · ${formatDate(latest.createdAt)}` : 'Tu próxima lectura aparecerá aquí'}</div>
+          {connected && weighingStep === 'step-off' ? <div className="flow-note" role="status"><span className="flow-step-label">PASO 1 COMPLETADO</span><p>La balanza ya despertó. Bájate y prepara la segunda subida.</p><button className="secondary-button" onClick={prepareSecondWeighing}>Ya me bajé · preparar medición</button></div> : connected && weighingStep === 'second' ? <div className="ready-note" role="status"><Signal size={16} aria-hidden="true" /><span>Paso 2 de 2 · Súbete otra vez para recibir tu peso.</span></div> : connected && weighingStep === 'wake' ? <div className="flow-note" role="status"><span className="flow-step-label">PASO 1 DE 2</span><p>Súbete una vez para despertar la balanza. Cuando se conecte, bájate para prepararla.</p><small>{notificationCount === 0 ? 'Esperando el primer aviso de la balanza…' : `Avisos recibidos: ${notificationCount}`}</small><button className="secondary-button" onClick={prepareSecondWeighing}>Ya me bajé · preparar medición</button></div> : weighingStep === 'reading' && weight !== null ? <button className="primary-button save-live" onClick={saveCurrentWeight}><Check size={18} aria-hidden="true" /> Guardar pesada</button> : connected ? <div className="ready-note" role="status"><Signal size={16} aria-hidden="true" /><span>{notificationCount === 0 ? 'Conectada · esperando una lectura.' : `Avisos recibidos: ${notificationCount}`}{lastPacketHex && <small className="bluetooth-packet">Último paquete: {lastPacketHex}</small>}</span></div> : <button className="primary-button" onClick={connectScale}><Bluetooth size={18} aria-hidden="true" /> {deviceRef.current ? 'Reconectar balanza' : 'Conectar balanza'}</button>}
           {connected && packetHistory.length > 0 && <button type="button" className="text-button packet-copy-button" onClick={copyPacketHistory}>Copiar últimos {packetHistory.length} avisos</button>}
           {connected && <button className="text-button disconnect-button" onClick={disconnectScale}><BluetoothConnected size={16} aria-hidden="true" /> Desconectar</button>}
         </section>
 
         {message && <div className="notice" role="status"><span>{message}</span><button aria-label="Cerrar aviso" onClick={() => setMessage('')}><X size={16} /></button></div>}
+
+        <UserProfileCard profile={profile} onSave={(nextProfile) => { setProfile(nextProfile); setMessage('Perfil guardado solo en este dispositivo.') }} />
+        <WeightMetrics profile={profile} weightKg={metricsWeightKg} isCurrentReading={connected && weight !== null} />
 
         <section className="manual-section" aria-labelledby="manual-heading">
           <div className="section-heading"><div><p className="eyebrow">TAMBIÉN PUEDES</p><h2 id="manual-heading">Anotar a mano</h2></div><span className="manual-icon"><Plus size={19} aria-hidden="true" /></span></div>
@@ -242,7 +318,7 @@ export function ScaleLog() {
           {entries.length > 4 && <button className="text-button show-more" onClick={() => setShowAll((value) => !value)}>{showAll ? 'Mostrar menos' : 'Ver todas las pesadas'} <ChevronRight size={16} aria-hidden="true" /></button>}
         </section>
 
-        <footer className="app-footer"><span>Este dispositivo</span><span className="footer-divider" /><span>{average !== null ? `Promedio · ${average.toFixed(1)} ${unit}` : 'Tus datos, bajo tu control'}</span><button className="help-button" aria-label="Cómo conectar la balanza" title="Cómo conectar tu IF928B" onClick={() => setMessage('No la emparejes desde Ajustes. Abre esta página en Chrome Android, activa Bluetooth y conecta el IF928B desde aquí.')}><CircleHelp size={16} aria-hidden="true" /></button></footer>
+        <footer className="app-footer"><span>Este dispositivo</span><span className="footer-divider" /><span>{average !== null ? `Promedio · ${average.toFixed(1)} ${unit}` : 'Tus datos, bajo tu control'}</span><button className="help-button" aria-label="Cómo conectar la balanza" title="Cómo conectar tu IF928B" onClick={() => setMessage('No la emparejes desde Ajustes. En Chrome Android, conecta el IF928B desde aquí, súbete una vez para despertarla, bájate y sigue el aviso para la segunda subida.')}><CircleHelp size={16} aria-hidden="true" /></button></footer>
       </div>
     </main>
   )

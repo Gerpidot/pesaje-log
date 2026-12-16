@@ -8,7 +8,7 @@ const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono'
 
 export const metadata: Metadata = {
   title: 'Peso · Registro de pesadas',
-  description: 'Conecta tu balanza Bluetooth y guarda tus pesadas en este celular.',
+  description: 'Conecta tu balanza, crea un perfil local y consulta métricas orientativas de peso.',
   manifest: '/manifest.webmanifest',
   applicationName: 'Peso',
   appleWebApp: { capable: true, title: 'Peso', statusBarStyle: 'default' },
