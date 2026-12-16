@@ -30,7 +30,18 @@ const parseStandardWeight: WeightParser = (data) => {
   const pounds = (flags & 1) === 1
   return { weight: data.getUint16(1, true) * (pounds ? 0.01 : 0.005), unit: pounds ? 'lb' : 'kg' }
 }
+const parseIfB2Weight: WeightParser = (data) => {
+  if (data.byteLength < 12) return null
+  const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+  if (bytes[0] !== 0x10 || bytes[1] !== 0x00 || bytes[2] !== 0x00 || bytes[3] !== 0xc5) return null
+  if (bytes[4] !== 0x1f || bytes[5] !== 0x03 || bytes[6] !== 0x82 || bytes[7] !== 0x00) return null
+  const weight = ((bytes[10] << 8) | bytes[11]) / 10
+  return weight > 0 && weight <= 1000 ? { weight, unit: 'kg' } : null
+}
+
 const parseSenssunWeight: WeightParser = (data) => {
+  const ifB2Reading = parseIfB2Weight(data)
+  if (ifB2Reading) return ifB2Reading
   if (data.byteLength < 7) return null
   const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
   if (bytes[0] !== 0xff || bytes[1] !== 0xa5 || bytes[6] !== 0xaa) return null
